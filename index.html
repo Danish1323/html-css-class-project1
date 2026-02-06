@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voyager 1 | The Pale Blue Dot</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Raleway:wght@200;300;400&display=swap" rel="stylesheet">
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            min-height: 100vh;
+            background: #000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Raleway', sans-serif;
+            overflow: hidden;
+        }
+
+        canvas {
+            border-radius: 20px;
+            box-shadow: 
+                0 0 60px rgba(107, 147, 214, 0.3),
+                0 20px 60px rgba(0, 0, 0, 0.5);
+            cursor: pointer;
+        }
+
+        .title {
+            position: absolute;
+            top: 40px;
+            font-family: 'Cinzel', serif;
+            font-size: clamp(1rem, 3vw, 1.5rem);
+            letter-spacing: 0.5em;
+            color: rgba(255, 255, 255, 0.6);
+            text-transform: uppercase;
+        }
+
+        .instruction {
+            position: absolute;
+            bottom: 40px;
+            font-size: 0.85rem;
+            letter-spacing: 0.2em;
+            color: rgba(255, 255, 255, 0.4);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 0.4; }
+            50% { opacity: 0.8; }
+        }
+
+        .audio-indicator {
+            position: absolute;
+            bottom: 80px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        .audio-indicator.visible {
+            opacity: 1;
+        }
+
+        .audio-bars {
+            display: flex;
+            align-items: center;
+            gap: 3px;
+            height: 20px;
+        }
+
+        .audio-bar {
+            width: 3px;
+            background: #6b93d6;
+            border-radius: 2px;
+            animation: audioWave 0.5s ease-in-out infinite alternate;
+        }
+
+        .audio-bar:nth-child(1) { animation-delay: 0s; height: 8px; }
+        .audio-bar:nth-child(2) { animation-delay: 0.1s; height: 15px; }
+        .audio-bar:nth-child(3) { animation-delay: 0.2s; height: 10px; }
+        .audio-bar:nth-child(4) { animation-delay: 0.3s; height: 18px; }
+        .audio-bar:nth-child(5) { animation-delay: 0.4s; height: 12px; }
+
+        @keyframes audioWave {
+            to { height: 20px; }
+        }
+
+        .audio-text {
+            font-size: 0.75rem;
+            color: rgba(255, 255, 255, 0.5);
+            letter-spacing: 0.15em;
+        }
+    </style>
+</head>
+<body>
+
+    <p class="title">Voyager 1 • February 14, 1990</p>
+
+    <canvas id="canvas" width="900" height="600"></canvas>
+
+    <div class="audio-indicator" id="audioIndicator">
+        <div class="audio-bars">
+            <div class="audio-bar"></div>
+            <div class="audio-bar"></div>
+            <div class="audio-bar"></div>
+            <div class="audio-bar"></div>
+            <div class="audio-bar"></div>
+        </div>
+        <span class="audio-text">Carl Sagan — The Pale Blue Dot</span>
+    </div>
+
+    <p class="instruction">✦ CLICK TO BEGIN THE JOURNEY ✦</p>
+
+    <audio id="audio" loop>
+        <source src="sound.mp3" type="audio/mpeg">
+    </audio>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const audio = document.getElementById('audio');
+        const audioIndicator = document.getElementById('audioIndicator');
+
+        let isPlaying = false;
+        let hasStarted = false;
+        let revealProgress = 0;
+        let voyagerAngle = 0;
+
+        // Load the Pale Blue Dot image
+        const paleBlueDotImg = new Image();
+        paleBlueDotImg.src = 'pale-blue-dot.webp';
+
+        // Stars for the background
+        const stars = Array.from({ length: 300 }, () => ({
+            x: Math.random() * canvas.width,
+            y: Math.random() * canvas.height,
+            size: Math.random() * 1.5 + 0.3,
+            speed: Math.random() * 0.3 + 0.1,
+            brightness: Math.random(),
+            twinkleSpeed: Math.random() * 0.02 + 0.005
+        }));
+
+        // Cosmic dust particles (sunbeam effect)
+        const dustParticles = Array.from({ length: 100 }, () => ({
+            x: Math.random() * canvas.width,
+            y: Math.random() * canvas.height,
+            size: Math.random() * 2 + 0.5,
+            speed: Math.random() * 0.5 + 0.2,
+            opacity: Math.random() * 0.3 + 0.1,
+            angle: Math.random() * Math.PI * 2
+        }));
+
+        // Voyager spacecraft position
+        let voyagerX = -100;
+        let voyagerY = canvas.height / 2;
+        let voyagerTargetX = canvas.width * 0.15;
+        let voyagerTargetY = canvas.height * 0.4;
+
+        // Text animation
+        let textOpacity = 0;
+        let quoteIndex = 0;
+        const quoteLines = [
+            "Look again at that dot.",
+            "That's here. That's home. That's us.",
+            "On it everyone you love,",
+            "everyone you know,",
+            "everyone you ever heard of,",
+            "lived out their lives.",
+            "",
+            "A mote of dust",
+            "suspended in a sunbeam."
+        ];
+
+        // Draw deep space background
+        function drawBackground() {
+            // Deep space gradient
+            const gradient = ctx.createRadialGradient(
+                canvas.width * 0.7, canvas.height * 0.3, 0,
+                canvas.width * 0.7, canvas.height * 0.3, canvas.width
+            );
+            gradient.addColorStop(0, '#0d1a2d');
+            gradient.addColorStop(0.3, '#0a0f1a');
+            gradient.addColorStop(1, '#030508');
+            
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // Draw twinkling stars
+        function drawStars() {
+            stars.forEach(star => {
+                star.brightness += Math.sin(Date.now() * star.twinkleSpeed) * 0.02;
+                star.brightness = Math.max(0.2, Math.min(1, star.brightness));
+
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(255, 255, 255, ${star.brightness * 0.8})`;
+                ctx.fill();
+            });
+        }
+
+        // Draw the iconic sunbeam (scattered light bands)
+        function drawSunbeam() {
+            if (!hasStarted) return;
+
+            ctx.save();
+            
+            // Main light band (vertical stripe where Earth appears)
+            const beamX = canvas.width * 0.68;
+            const beamWidth = 80;
+            
+            const beamGradient = ctx.createLinearGradient(
+                beamX - beamWidth/2, 0,
+                beamX + beamWidth/2, 0
+            );
+            beamGradient.addColorStop(0, 'transparent');
+            beamGradient.addColorStop(0.3, `rgba(180, 160, 120, ${0.08 * revealProgress})`);
+            beamGradient.addColorStop(0.5, `rgba(200, 180, 140, ${0.12 * revealProgress})`);
+            beamGradient.addColorStop(0.7, `rgba(180, 160, 120, ${0.08 * revealProgress})`);
+            beamGradient.addColorStop(1, 'transparent');
+
+            ctx.fillStyle = beamGradient;
+            ctx.fillRect(beamX - beamWidth/2, 0, beamWidth, canvas.height);
+
+            // Additional scattered light bands
+            const bands = [
+                { x: canvas.width * 0.25, opacity: 0.04 },
+                { x: canvas.width * 0.4, opacity: 0.06 },
+                { x: canvas.width * 0.85, opacity: 0.05 }
+            ];
+
+            bands.forEach(band => {
+                const bandGradient = ctx.createLinearGradient(
+                    band.x - 30, 0, band.x + 30, 0
+                );
+                bandGradient.addColorStop(0, 'transparent');
+                bandGradient.addColorStop(0.5, `rgba(150, 140, 100, ${band.opacity * revealProgress})`);
+                bandGradient.addColorStop(1, 'transparent');
+                
+                ctx.fillStyle = bandGradient;
+                ctx.fillRect(band.x - 30, 0, 60, canvas.height);
+            });
+
+            ctx.restore();
+        }
+
+        // Draw floating cosmic dust
+        function drawCosmicDust() {
+            if (!hasStarted) return;
+
+            dustParticles.forEach(particle => {
+                particle.y -= particle.speed * 0.5;
+                particle.x += Math.sin(particle.angle + Date.now() * 0.001) * 0.3;
+
+                if (particle.y < -10) {
+                    particle.y = canvas.height + 10;
+                    particle.x = Math.random() * canvas.width;
+                }
+
+                ctx.beginPath();
+                ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(200, 180, 140, ${particle.opacity * revealProgress * 0.5})`;
+                ctx.fill();
+            });
+        }
+
+        // Draw the Pale Blue Dot (Earth) with animation
+        function drawPaleBlueDot() {
+            if (!hasStarted) return;
+
+            const dotX = canvas.width * 0.68;
+            const dotY = canvas.height * 0.48;
+            
+            // Pulsing glow effect
+            const pulseScale = 1 + Math.sin(Date.now() * 0.003) * 0.1;
+            const glowSize = 30 * pulseScale * revealProgress;
+
+            // Outer glow
+            const glowGradient = ctx.createRadialGradient(
+                dotX, dotY, 0,
+                dotX, dotY, glowSize
+            );
+            glowGradient.addColorStop(0, `rgba(107, 147, 214, ${0.6 * revealProgress})`);
+            glowGradient.addColorStop(0.3, `rgba(107, 147, 214, ${0.3 * revealProgress})`);
+            glowGradient.addColorStop(1, 'transparent');
+
+            ctx.beginPath();
+            ctx.arc(dotX, dotY, glowSize, 0, Math.PI * 2);
+            ctx.fillStyle = glowGradient;
+            ctx.fill();
+
+            // The actual Pale Blue Dot image
+            if (paleBlueDotImg.complete) {
+                const imgSize = 120 * revealProgress;
+                ctx.save();
+                ctx.globalAlpha = revealProgress;
+                
+                // Add slight rotation animation
+                ctx.translate(dotX, dotY);
+                ctx.rotate(Math.sin(Date.now() * 0.0005) * 0.02);
+                ctx.translate(-dotX, -dotY);
+                
+                ctx.drawImage(
+                    paleBlueDotImg,
+                    dotX - imgSize/2,
+                    dotY - imgSize/2,
+                    imgSize,
+                    imgSize
+                );
+                ctx.restore();
+            }
+
+            // Bright center point (Earth as a pixel)
+            ctx.beginPath();
+            ctx.arc(dotX, dotY, 2 * revealProgress, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(150, 190, 255, ${revealProgress})`;
+            ctx.shadowColor = '#6b93d6';
+            ctx.shadowBlur = 15;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+        }
+
+        // Draw Voyager spacecraft
+        function drawVoyager() {
+            if (!hasStarted) return;
+
+            // Animate Voyager moving into position
+            voyagerX += (voyagerTargetX - voyagerX) * 0.02;
+            voyagerY += (voyagerTargetY - voyagerY) * 0.02;
+
+            // Slight floating motion
+            const floatY = Math.sin(Date.now() * 0.002) * 5;
+            voyagerAngle = Math.sin(Date.now() * 0.001) * 0.05;
+
+            ctx.save();
+            ctx.translate(voyagerX, voyagerY + floatY);
+            ctx.rotate(voyagerAngle);
+            ctx.globalAlpha = Math.min(1, revealProgress * 1.5);
+
+            // Voyager dish (looking back at Earth)
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 25, 25, 0, 0, Math.PI * 2);
+            const dishGradient = ctx.createRadialGradient(-10, -10, 0, 0, 0, 25);
+            dishGradient.addColorStop(0, '#e8e8e8');
+            dishGradient.addColorStop(1, '#888');
+            ctx.fillStyle = dishGradient;
+            ctx.fill();
+            ctx.strokeStyle = '#c9a227';
+            ctx.lineWidth = 0.5;
+            ctx.stroke();
+
+            // Dish details
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 18, 18, 0, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+            ctx.stroke();
+
+            // Feed horn
+            ctx.fillStyle = '#666';
+            ctx.fillRect(-3, -30, 6, 15);
+
+            // Main body
+            ctx.fillStyle = '#444';
+            ctx.fillRect(30, -8, 40, 16);
+
+            // Struts
+            ctx.strokeStyle = '#888';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(30, -5);
+            ctx.moveTo(0, 0);
+            ctx.lineTo(30, 5);
+            ctx.stroke();
+
+            // RTG booms
+            ctx.beginPath();
+            ctx.moveTo(50, -8);
+            ctx.lineTo(65, -25);
+            ctx.moveTo(50, 8);
+            ctx.lineTo(65, 25);
+            ctx.stroke();
+
+            // RTGs
+            ctx.fillStyle = '#333';
+            ctx.fillRect(60, -30, 15, 10);
+            ctx.fillRect(60, 20, 15, 10);
+
+            // Golden record
+            ctx.beginPath();
+            ctx.arc(40, 0, 5, 0, Math.PI * 2);
+            ctx.fillStyle = '#c9a227';
+            ctx.fill();
+
+            // Magnetometer boom
+            ctx.strokeStyle = '#888';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(70, 0);
+            ctx.lineTo(95, 0);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(95, 0, 3, 0, Math.PI * 2);
+            ctx.fillStyle = '#c9a227';
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        // Draw quote text
+        function drawQuote() {
+            if (!hasStarted || revealProgress < 0.5) return;
+
+            const textProgress = (revealProgress - 0.5) * 2;
+            
+            ctx.save();
+            ctx.textAlign = 'left';
+            ctx.font = '300 16px Raleway';
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+            ctx.shadowBlur = 10;
+
+            const startX = 50;
+            const startY = canvas.height * 0.65;
+            const lineHeight = 28;
+
+            quoteLines.forEach((line, index) => {
+                const lineProgress = Math.max(0, Math.min(1, textProgress * 3 - index * 0.3));
+                ctx.fillStyle = `rgba(255, 255, 255, ${lineProgress * 0.7})`;
+                
+                if (index === quoteLines.length - 1 || index === quoteLines.length - 2) {
+                    ctx.fillStyle = `rgba(107, 147, 214, ${lineProgress * 0.9})`;
+                    ctx.font = 'italic 300 18px Raleway';
+                }
+                
+                ctx.fillText(line, startX, startY + index * lineHeight);
+            });
+
+            // Author
+            if (textProgress > 0.8) {
+                const authorOpacity = (textProgress - 0.8) * 5;
+                ctx.font = '600 12px Cinzel';
+                ctx.fillStyle = `rgba(201, 162, 39, ${authorOpacity * 0.8})`;
+                ctx.fillText('— CARL SAGAN, 1994', startX, startY + quoteLines.length * lineHeight + 20);
+            }
+
+            ctx.restore();
+        }
+
+        // Draw title on canvas
+        function drawTitle() {
+            ctx.save();
+            ctx.textAlign = 'center';
+            ctx.font = '700 42px Cinzel';
+            
+            const titleGradient = ctx.createLinearGradient(
+                canvas.width/2 - 150, 0,
+                canvas.width/2 + 150, 0
+            );
+            titleGradient.addColorStop(0, '#ffffff');
+            titleGradient.addColorStop(0.5, '#6b93d6');
+            titleGradient.addColorStop(1, '#ffffff');
+            
+            ctx.fillStyle = titleGradient;
+            ctx.shadowColor = 'rgba(107, 147, 214, 0.5)';
+            ctx.shadowBlur = 20;
+            
+            // Floating animation
+            const floatY = Math.sin(Date.now() * 0.002) * 5;
+            ctx.fillText('THE PALE BLUE DOT', canvas.width / 2, 60 + floatY);
+            
+            ctx.font = '300 14px Raleway';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.shadowBlur = 0;
+            ctx.fillText('6 billion kilometers from home', canvas.width / 2, 90 + floatY);
+            
+            ctx.restore();
+        }
+
+        // Main animation loop
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawBackground();
+            drawStars();
+            drawSunbeam();
+            drawCosmicDust();
+            drawPaleBlueDot();
+            drawVoyager();
+            drawTitle();
+            drawQuote();
+
+            // Gradually reveal everything
+            if (hasStarted && revealProgress < 1) {
+                revealProgress += 0.005;
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // Start on click
+        canvas.addEventListener('click', () => {
+            if (!hasStarted) {
+                hasStarted = true;
+                audio.play();
+                isPlaying = true;
+                audioIndicator.classList.add('visible');
+                document.querySelector('.instruction').style.opacity = '0';
+            } else {
+                // Toggle audio on subsequent clicks
+                if (isPlaying) {
+                    audio.pause();
+                    isPlaying = false;
+                    audioIndicator.classList.remove('visible');
+                } else {
+                    audio.play();
+                    isPlaying = true;
+                    audioIndicator.classList.add('visible');
+                }
+            }
+        });
+
+        // Start animation
+        animate();
+    </script>
+</body>
+</html>
